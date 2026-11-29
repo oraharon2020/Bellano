@@ -44,6 +44,8 @@ export interface Product {
   onSale: boolean;
   sku?: string;
   availabilityType?: 'in_stock' | 'custom_order';
+  /** WooCommerce's stock — not the availability type above (src/lib/sold-out.ts). */
+  stockStatus?: 'instock' | 'outofstock' | 'onbackorder';
   image?: ProductImage;
   galleryImages?: ProductImage[];
   productCategories?: {

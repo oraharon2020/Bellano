@@ -1,6 +1,7 @@
 'use client';
 
 import { ProductCard } from './ProductCard';
+import { useShownProducts } from './useShownProducts';
 import type { Product } from '@/lib/types';
 
 interface ProductGridProps {
@@ -8,7 +9,9 @@ interface ProductGridProps {
   title?: string;
 }
 
-export function ProductGrid({ products, title }: ProductGridProps) {
+export function ProductGrid({ products: all, title }: ProductGridProps) {
+  // Sold-out pieces only for a signed-in rep (lib/sold-out.ts).
+  const products = useShownProducts(all);
   if (products.length === 0) {
     return (
       <div className="text-center py-12">

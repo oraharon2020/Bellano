@@ -1,6 +1,14 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { getProductsWithSwatches } from '@/lib/woocommerce';
+import { isSoldOut } from '@/lib/sold-out';
+
+/**
+ * The homepage's eight, without the pieces that sold out (lib/sold-out.ts). A rep's grids show those; the homepage is
+ * a shop window and shows only what can be bought, so it asks for a few more than it shows.
+ */
+const SHOWN = 8;
+const forSale = (products: Product[]) => products.filter((p) => !isSoldOut(p.stockStatus)).slice(0, SHOWN);
 
 type Product = Awaited<ReturnType<typeof getProductsWithSwatches>>[number];
 
@@ -85,7 +93,7 @@ function ProductCard({ product, sale = false }: { product: Product; sale?: boole
 }
 
 export async function BestSellersSection() {
-  const products = await getProductsWithSwatches({ per_page: 8, orderby: 'popularity' });
+  const products = forSale(await getProductsWithSwatches({ per_page: 12, orderby: 'popularity' }));
   if (!products.length) return null;
   return (
     <section className="py-16 md:py-24 bg-white">
@@ -109,7 +117,7 @@ export async function BestSellersSection() {
 export async function SaleSection() {
   let products: Product[] = [];
   try {
-    products = await getProductsWithSwatches({ per_page: 8, on_sale: true, orderby: 'popularity' });
+    products = forSale(await getProductsWithSwatches({ per_page: 12, on_sale: true, orderby: 'popularity' }));
   } catch {
     /* skipped when unavailable */
   }

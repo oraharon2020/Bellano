@@ -20,7 +20,9 @@ import { ProductHomePhotos } from '@/components/product/ProductHomePhotos';
 import { EditProductText } from '@/components/product/EditProductText';
 import { ProductLightbox } from '@/components/product/ProductLightbox';
 import { ColorSwatch, findSwatchByName } from '@/lib/woocommerce/api';
-import { siteConfig } from '@/config/site';
+import { siteConfig, getWhatsAppLink } from '@/config/site';
+import { isSoldOut, openingVariation } from '@/lib/sold-out';
+import { useSignedInRep } from '@/components/products/useShownProducts';
 import CompleteTheLook from '@/components/product/CompleteTheLook';
 import { analytics } from '@/lib/analytics';
 
@@ -156,6 +158,7 @@ interface WooVariation {
   on_sale: boolean;
   attributes: { name: string; option: string }[];
   image: { src: string; alt: string };
+  stock_status?: string;
 }
 
 interface ProductAttribute {
@@ -207,6 +210,8 @@ interface ProductPageClientProps {
     salePrice?: string;
     onSale: boolean;
     availabilityType?: 'in_stock' | 'custom_order';
+    /** WooCommerce's stock, apart from the availability type (lib/sold-out.ts). */
+    stockStatus?: string;
     assemblyIncluded?: boolean;
     tambourColor?: { enabled: boolean; price: number } | null;
     glassOption?: { enabled: boolean; price: number; label: string; product_id?: number } | null;
@@ -313,18 +318,25 @@ export function ProductPageClient({ product, variations = [], faqs = [], video =
     }));
   }, [variations, product.attributes]);
 
-  // Initialize selected attributes
+  // Initialize selected attributes: those of the first variation still in stock (lib/sold-out.ts), else the first of
+  // each list — opening on a sold-out size would greet the customer with "אזל מהמלאי" for a product that sells.
   useEffect(() => {
     if (attributes.length > 0 && Object.keys(selectedAttributes).length === 0) {
+      const opening = openingVariation(variations);
       const initial: Record<string, string> = {};
       attributes.forEach(attr => {
         if (attr.options.length > 0) {
-          initial[attr.name] = attr.options[0];
+          // The variation's value under this list's name, matched as selectedVariation matches it.
+          const value = opening?.attributes.find(a =>
+            a.name.toLowerCase() === attr.name.toLowerCase() ||
+            a.name.replace(/^pa_/, '').toLowerCase() === attr.name.toLowerCase()
+          )?.option;
+          initial[attr.name] = value && attr.options.includes(value) ? value : attr.options[0];
         }
       });
       setSelectedAttributes(initial);
     }
-  }, [attributes, selectedAttributes]);
+  }, [attributes, selectedAttributes, variations]);
 
   // Find matching variation based on selected attributes
   const selectedVariation = useMemo(() => {
@@ -347,6 +359,13 @@ export function ProductPageClient({ product, variations = [], faqs = [], video =
       });
     });
   }, [variations, selectedAttributes]);
+
+  // Sold out (lib/sold-out.ts): the product, or the colour/size chosen — one can run out while the others still sell.
+  // A customer cannot add it; a signed-in rep still can (for a piece that is due back), as the checkout lets a rep order it.
+  const isRep = useSignedInRep();
+  const productSoldOut = isSoldOut(product.stockStatus);
+  const soldOut = productSoldOut || isSoldOut(selectedVariation?.stock_status);
+  const buyLocked = soldOut && !isRep;
 
   // Formula config of the selected variation (null = regular pricing)
   const activeFormula = useMemo(() => {
@@ -472,6 +491,7 @@ export function ProductPageClient({ product, variations = [], faqs = [], video =
   };
 
   const handleAddToCart = () => {
+    if (buyLocked) return;
     const variationName = Object.entries(selectedAttributes)
       .map(([key, value]) => `${key}: ${value}`)
       .join(' / ');
@@ -785,15 +805,18 @@ export function ProductPageClient({ product, variations = [], faqs = [], video =
               </h1>
               {/* Badges */}
               <div className="flex flex-col md:flex-row gap-1 shrink-0">
-                {/* Availability Badge */}
+                {/* Availability Badge: the availability type (ready / made to order), unless WooCommerce says the piece
+                    or the chosen colour/size is sold out — "במלאי" beside a sold-out piece is what started 29/11/2026. */}
                 <span 
                   className={`text-xs font-medium px-2 py-1 rounded-full text-center ${
-                    product.availabilityType === 'custom_order' 
+                    soldOut
+                      ? 'bg-gray-200 text-gray-700'
+                      : product.availabilityType === 'custom_order' 
                       ? 'bg-amber-100 text-amber-700' 
                       : 'bg-green-100 text-green-700'
                   }`}
                 >
-                  {product.availabilityType === 'custom_order' ? 'בהזמנה אישית' : 'במלאי'}
+                  {soldOut ? 'אזל מהמלאי' : product.availabilityType === 'custom_order' ? 'בהזמנה אישית' : 'במלאי'}
                 </span>
                 {/* Assembly Badge */}
                 <span 
@@ -1036,12 +1059,13 @@ export function ProductPageClient({ product, variations = [], faqs = [], video =
                 </button>
               </div>
 
-              {/* Add to Cart Button */}
+              {/* Add to Cart Button — locked for a customer when sold out; a rep sees it open, and the note below says why */}
               <Button 
-                className="flex-1 h-10 md:h-9 text-sm bg-black hover:bg-gray-800"
+                className={`flex-1 h-10 md:h-9 text-sm ${buyLocked ? 'bg-gray-400 hover:bg-gray-400 cursor-not-allowed' : 'bg-black hover:bg-gray-800'}`}
                 onClick={handleAddToCart}
+                disabled={buyLocked}
               >
-                הוספה לסל
+                {buyLocked ? 'אזל מהמלאי' : 'הוספה לסל'}
               </Button>
 
               {/* Wishlist */}
@@ -1069,6 +1093,30 @@ export function ProductPageClient({ product, variations = [], faqs = [], video =
                 image={product.image?.sourceUrl}
               />
             </div>
+
+            {/* Why the button is locked, and the way on: another colour/size, or a word with us about a similar piece */}
+            {soldOut && (
+              <div className="-mt-2 mb-4 md:mb-6 text-sm text-gray-600">
+                {isRep ? (
+                  <p>אזל מהמלאי באתר. כנציג אפשר עדיין להזמין, למשל לפריט שחוזר למלאי.</p>
+                ) : productSoldOut ? (
+                  <p>
+                    הפריט הזה נמכר.{' '}
+                    <a
+                      href={getWhatsAppLink(`היי, ראיתי באתר את ${product.name} שאזל מהמלאי. יש משהו דומה?`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => analytics.clickWhatsapp('product_sold_out')}
+                      className="underline hover:text-black"
+                    >
+                      כתבו לנו ונמצא לכם משהו דומה
+                    </a>
+                  </p>
+                ) : (
+                  <p>הבחירה הזו אזלה מהמלאי. בחרו צבע או מידה אחרים.</p>
+                )}
+              </div>
+            )}
 
             {/* Info badges — centred on mobile so they sit with the reservist
                 badge below them; aligned to the column start on desktop. */}
@@ -1109,8 +1157,8 @@ export function ProductPageClient({ product, variations = [], faqs = [], video =
               />
             </div>
 
-            {/* Complete The Look - Bundle Section */}
-            <CompleteTheLook
+            {/* Complete The Look - Bundle Section. Not beside a sold-out piece: the bundle adds this piece with the others. */}
+            {!buyLocked && <CompleteTheLook
               currentProduct={{
                 id: product.id,
                 databaseId: product.databaseId,
@@ -1122,7 +1170,7 @@ export function ProductPageClient({ product, variations = [], faqs = [], video =
               selectedVariation={selectedVariation}
               selectedAttributes={selectedAttributes}
               relatedData={relatedData}
-            />
+            />}
 
             {/* Return policy notice */}
             <div className="bg-blue-50 border border-blue-100 rounded-lg px-3 py-2.5 text-xs text-blue-700">

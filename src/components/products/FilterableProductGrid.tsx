@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react';
 import { SlidersHorizontal, X, ChevronDown } from 'lucide-react';
 import { ProductCard } from './ProductCard';
+import { useShownProducts } from './useShownProducts';
 import type { Product } from '@/lib/types';
 
 type SortOption = 'default' | 'price-low' | 'price-high' | 'newest' | 'on-sale';
@@ -39,7 +40,10 @@ const PRICE_RANGES = [
   { label: 'מעל ₪10,000', min: 10000, max: Infinity },
 ];
 
-export function FilterableProductGrid({ products }: FilterableProductGridProps) {
+export function FilterableProductGrid({ products: all }: FilterableProductGridProps) {
+  // Sold-out pieces only for a signed-in rep (lib/sold-out.ts) — before the filters, so the counts and price ranges
+  // describe what the customer can buy.
+  const products = useShownProducts(all);
   const [sortBy, setSortBy] = useState<SortOption>('default');
   const [selectedPriceRange, setSelectedPriceRange] = useState<number | null>(null);
   const [showOnSaleOnly, setShowOnSaleOnly] = useState(false);

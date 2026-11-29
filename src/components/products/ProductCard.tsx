@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useWishlistStore } from '@/lib/store/wishlist';
 import type { Product, ProductVariation } from '@/lib/types';
+import { isSoldOut } from '@/lib/sold-out';
 
 // Prefetch queue - shared across all cards
 const prefetchedUrls = new Set<string>();
@@ -324,15 +325,18 @@ export function ProductCard({ product }: ProductCardProps) {
           </Badge>
         )}
 
-        {/* Availability Badge - Right side */}
+        {/* Availability Badge - Right side. A sold-out piece reaches a grid only for a signed-in rep (lib/sold-out.ts),
+            and must not read "במלאי" there either. */}
         <span 
           className={`absolute top-3 right-3 text-xs font-medium px-2 py-1 rounded-full ${
-            product.availabilityType === 'custom_order' 
+            isSoldOut(product.stockStatus)
+              ? 'bg-gray-200 text-gray-700'
+              : product.availabilityType === 'custom_order' 
               ? 'bg-amber-100 text-amber-700' 
               : 'bg-green-100 text-green-700'
           }`}
         >
-          {product.availabilityType === 'custom_order' ? 'בהזמנה אישית' : 'במלאי'}
+          {isSoldOut(product.stockStatus) ? 'אזל מהמלאי' : product.availabilityType === 'custom_order' ? 'בהזמנה אישית' : 'במלאי'}
         </span>
 
         {/* Wishlist Button */}

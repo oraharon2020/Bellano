@@ -1,6 +1,7 @@
 // WooCommerce REST API Configuration
 import { siteConfig, getApiEndpoint } from '@/config/site';
 import { cache } from 'react';
+import type { StockStatus } from '@/lib/sold-out';
 
 const WOOCOMMERCE_URL = process.env.NEXT_PUBLIC_WORDPRESS_URL || siteConfig.wordpressUrl;
 const CONSUMER_KEY = process.env.WOOCOMMERCE_CONSUMER_KEY || '';
@@ -138,6 +139,8 @@ export interface WooVariation {
   on_sale: boolean;
   attributes: { name: string; option: string }[];
   image: { src: string; alt: string };
+  /** WooCommerce's stock (lib/sold-out.ts). product-full and wc/v3 both send it; a missing one counts as for sale. */
+  stock_status?: string;
 }
 
 export interface WooTag {
@@ -664,6 +667,8 @@ export function transformProduct(wooProduct: WooProduct, variations?: WooVariati
     onSale: wooProduct.on_sale,
     sku: wooProduct.sku,
     availabilityType: wooProduct.bellano_availability || 'in_stock',
+    // WooCommerce's own stock, apart from the availability type above (lib/sold-out.ts).
+    stockStatus: (wooProduct.stock_status || 'instock') as StockStatus,
     assemblyIncluded: wooProduct.bellano_assembly !== false, // Default to true if not specified
     tambourColor: wooProduct.bellano_tambour || null, // { enabled: boolean, price: number }
     glassOption: wooProduct.bellano_glass || null, // { enabled: boolean, price: number, label: string }

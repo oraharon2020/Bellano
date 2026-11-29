@@ -5,6 +5,7 @@ import { buildOrderAttribution } from '@/lib/attribution';
 import { verifyAdminToken } from '@/lib/auth/verify-admin';
 import { repSourceOrderMeta } from '@/lib/rep-source';
 import { splitLineAttributes } from '@/lib/line-sizes';
+import { isSoldOut, soldOutMessage } from '@/lib/sold-out';
 
 const WC_URL = process.env.NEXT_PUBLIC_WORDPRESS_URL || siteConfig.wordpressUrl;
 const WC_KEY = process.env.WC_CONSUMER_KEY || process.env.WOOCOMMERCE_CONSUMER_KEY;
@@ -180,6 +181,46 @@ async function quoteLinkFor(adminToken: string, orderId: number): Promise<string
   }
 }
 
+/**
+ * The cart lines WooCommerce says are out of stock (lib/sold-out.ts): the product page no longer sells them, but a cart
+ * kept in the browser from before still holds them. Asked of WooCommerce, never of the cart. When WooCommerce cannot be
+ * asked in time the line goes through, logged: the stock check must never be what takes the checkout down.
+ */
+async function soldOutLines(items: OrderItem[]): Promise<string[]> {
+  const auth = Buffer.from(`${WC_KEY}:${WC_SECRET}`).toString('base64');
+  const ask = async (path: string) => {
+    const res = await fetch(`${WC_URL}/wp-json/wc/v3/${path}?_fields=name,stock_status`, {
+      headers: { Authorization: `Basic ${auth}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) throw new Error(`answered ${res.status}`);
+    const data = (await res.json()) as { name?: string; stock_status?: string };
+    return { name: String(data.name || '').replace(/<[^>]*>/g, '').trim(), out: isSoldOut(data.stock_status) };
+  };
+  const lines = new Map<string, OrderItem>();
+  for (const item of items) {
+    if (item.product_id) lines.set(`${item.product_id}:${item.variation_id || 0}`, item);
+  }
+  const names = await Promise.all(
+    [...lines.values()].map(async (item): Promise<string | null> => {
+      const path = item.variation_id ? `products/${item.product_id}/variations/${item.variation_id}` : `products/${item.product_id}`;
+      try {
+        const line = await ask(path);
+        if (!line.out) return null;
+        if (!item.variation_id) return line.name || 'מוצר';
+        // A variation's own name is only its options ("לבן מט, 120 ס״מ"): the customer needs the product's name with it.
+        const parent = await ask(`products/${item.product_id}`).catch(() => null);
+        return [parent?.name, line.name].filter(Boolean).join(' — ') || 'מוצר';
+      } catch (error) {
+        console.warn(`Stock check: ${path} failed; letting the line through`, error);
+        return null;
+      }
+    })
+  );
+  return names.filter((name): name is string => Boolean(name));
+}
+
 /** The shop's price for one cart line, as recorded on the order: the unit, and its glass line's unit when it has one. */
 interface RecordedLinePrice {
   unit: number;
@@ -271,6 +312,15 @@ export async function POST(request: NextRequest) {
     const isQuote = payment_method === 'quote';
     if (isQuote && !verifiedRep) {
       return NextResponse.json({ success: false, message: 'הצעת מחיר זמינה לנציגים מחוברים בלבד. התחברו מחדש ונסו שוב.' }, { status: 403 });
+    }
+
+    // A sold-out piece is not sold to a customer (lib/sold-out.ts). A verified rep may still take the order — for a
+    // piece that is due back, say — as the rep's grids still show sold-out products.
+    if (!verifiedRep) {
+      const soldOut = await soldOutLines(items);
+      if (soldOut.length > 0) {
+        return NextResponse.json({ success: false, code: 'out_of_stock', message: soldOutMessage(soldOut) }, { status: 409 });
+      }
     }
     
     // Check if any items have admin fields (sales rep order)
