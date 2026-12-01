@@ -1,4 +1,29 @@
-import { track } from '@vercel/analytics';
+import { track as vercelTrack } from '@vercel/analytics';
+
+/**
+ * Vercel's track(), with its queue made first.
+ *
+ * track() drops an event without a word when window.va is missing, and
+ * <Analytics /> makes it only after the page's own effects have run. While the
+ * product page still had a loading.tsx, it hydrated after that; once that file
+ * went (16/11/2026, for real 404s), a product opened straight from an ad or
+ * from Google sent its view_item first, and 97% of those views were lost. So the queue
+ * is set up here, exactly as Vercel's own snippet does and useUtmTracking's
+ * reportArrival already did: the script sends what waits in it once it loads.
+ * A sales rep's page never loads that script, so nothing is sent from it.
+ */
+function track(name: string, properties?: Parameters<typeof vercelTrack>[1]) {
+  try {
+    if (typeof window !== 'undefined' && !window.va) {
+      window.va = (event, props) => {
+        (window.vaq = window.vaq || []).push([event, props]);
+      };
+    }
+    vercelTrack(name, properties);
+  } catch {
+    /* the page never breaks over analytics */
+  }
+}
 
 // Vercel Analytics Custom Events
 export const analytics = {
