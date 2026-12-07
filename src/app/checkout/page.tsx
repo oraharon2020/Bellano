@@ -91,6 +91,13 @@ export default function CheckoutPage() {
   const isQuote = paymentMethod === 'quote';
   const termsOk = agreedToTerms || isQuote;
   const [quoteUrl, setQuoteUrl] = useState<string | null>(null);
+  /*
+   * What the quote page sends by itself once it opens (his word 07/12: "בדיפולט כבר במייל, עם קובץ pdf ... ושיהיה
+   * אופציה לוואטסאפ"): e-mail with the PDF attached, on; WhatsApp, off. Until then the customer got the quote only if
+   * the rep pressed a button on that page, and not every rep did. The theme sends it (order-quote.js, ?send=).
+   */
+  const [quoteByMail, setQuoteByMail] = useState(true);
+  const [quoteByWhatsApp, setQuoteByWhatsApp] = useState(false);
   useEffect(() => {
     if (!isAdmin && paymentMethod === 'quote') setPaymentMethod('credit_card');
   }, [isAdmin, paymentMethod]);
@@ -258,6 +265,10 @@ export default function CheckoutPage() {
     const quote = paymentMethod === 'quote';
     if ((!quote || customerData.email.trim()) && (!customerData.email.trim() || !customerData.email.includes('@'))) {
       setError('נא להזין כתובת אימייל תקינה');
+      return false;
+    }
+    if (quote && quoteByMail && !customerData.email.trim()) {
+      setError('כדי לשלוח את ההצעה במייל צריך את המייל של הלקוח. אפשר גם לבטל את הסימון „לשלוח במייל”.');
       return false;
     }
     if (!customerData.phone.trim() || customerData.phone.length < 9) {
@@ -490,10 +501,12 @@ export default function CheckoutPage() {
       // and the success step says where to open it.
       if (paymentMethod === 'quote') {
         clearCart();
-        setQuoteUrl(orderData.quote_url || null);
+        const send = [quoteByMail && 'mail', quoteByWhatsApp && 'wa'].filter(Boolean).join(',');
+        const target: string | null = orderData.quote_url ? orderData.quote_url + (send ? `&send=${send}` : '') : null;
+        setQuoteUrl(target);
         setStep('success');
         setIsLoading(false);
-        if (orderData.quote_url) window.location.href = orderData.quote_url;
+        if (target) window.location.href = target;
         return;
       }
 
@@ -1057,8 +1070,26 @@ export default function CheckoutPage() {
                   )}
 
                   {isAdmin && paymentMethod === 'quote' && (
-                    <div className="bg-teal-50 text-teal-800 text-sm p-3 rounded-lg">
-                      ההזמנה תישמר בסטטוס „הצעת מחיר”, בלי תשלום. מיד אחר כך תיפתח ההצעה כ־PDF — עם כל מה שבסל, ההערות והשרטוטים — להורדה, לוואטסאפ או למייל.
+                    <div className="bg-teal-50 text-teal-800 text-sm p-3 rounded-lg space-y-2">
+                      <p>ההזמנה תישמר בסטטוס „הצעת מחיר”, בלי תשלום. מיד אחר כך תיפתח ההצעה כ־PDF — עם כל מה שבסל, ההערות והשרטוטים.</p>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={quoteByMail}
+                          onChange={(e) => setQuoteByMail(e.target.checked)}
+                          className="w-4 h-4"
+                        />
+                        <span>לשלוח ללקוח במייל, עם ההצעה כקובץ PDF מצורף</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={quoteByWhatsApp}
+                          onChange={(e) => setQuoteByWhatsApp(e.target.checked)}
+                          className="w-4 h-4"
+                        />
+                        <span>לשלוח גם בוואטסאפ</span>
+                      </label>
                     </div>
                   )}
                 </div>
@@ -1464,7 +1495,10 @@ export default function CheckoutPage() {
 
                 <div className="mt-4 flex items-center justify-center gap-2 text-xs text-gray-500">
                   {isQuote ? (
-                    <span>ללא תשלום · נשמר בסטטוס הצעת מחיר</span>
+                    <span>
+                      ללא תשלום · נשמר בסטטוס הצעת מחיר
+                      {quoteByMail || quoteByWhatsApp ? ' · נשלח ללקוח מיד' : ''}
+                    </span>
                   ) : paymentMethod === 'phone_order' ? (
                     <span>נציג יצור קשר להשלמת התשלום</span>
                   ) : (
